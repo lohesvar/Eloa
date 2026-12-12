@@ -1,0 +1,177 @@
+.board-heading h1,
+.dialog-header h2 {
+  margin: 4px 0 0;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--green-soft);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.task-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.task-row {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 84px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 8px 22px var(--shadow);
+}
+
+.task-details h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.task-details p {
+  margin: 4px 0 0;
+  color: #687166;
+}
+
+.completion-control input {
+  position: absolute;
+  opacity: 0;
+}
+
+.completion-control span {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--green-soft);
+  background: #fff;
+}
+
+.completion-control input:checked + span {
+  border-color: var(--green);
+  background: var(--green);
+  box-shadow: inset 0 0 0 4px #fff;
+}
+
+.open-progress-button,
+.primary-button,
+.secondary-button {
+  border-radius: 4px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+
+.open-progress-button,
+.primary-button {
+  border: 1px solid var(--green);
+  background: var(--green);
+  color: #fff;
+}
+
+.secondary-button {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+
+.progress-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(36, 33, 42, 0.45);
+}
+
+.progress-dialog[hidden] {
+  display: none;
+}
+
+.dialog-card {
+  width: min(480px, 100%);
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  box-shadow: 0 18px 50px rgba(36, 33, 42, 0.18);
+}
+
+.dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.dialog-close {
+  border: 0;
+  background: transparent;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+#progress-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+#progress-form input,
+#progress-form textarea {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 8px 10px;
+}
+
+.quantity-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.quantity-row span {
+  min-width: 44px;
+  color: var(--green);
+  font-weight: 700;
+}
+
+.mark-complete-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mark-complete-row input {
+  min-height: 18px;
+  width: 18px;
+}
+
+.progress-status {
+  min-height: 20px;
+  color: #687166;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .task-row {
+    grid-template-columns: 36px 1fr;
+  }
+
+  .open-progress-button {
+    grid-column: 2;
+  }
+}

@@ -1,6 +1,6 @@
 import unittest, os
 from app import create_app, db
-from models import User, Task, AnalyticsLog
+from models import User, Task, AnalyticsLog, DailyGoalProgress
 from datetime import date, timedelta
 from config import Config
 
@@ -93,7 +93,10 @@ class NotebookAppTestCase(unittest.TestCase):
         self.assertEqual(data['task']['performance_percentage'], 83.3)
 
         # Toggle completion
-        res_toggle = self.app.post(f'/api/tasks/{task_id}/toggle')
+        res_toggle = self.app.post(
+            f'/api/tasks/{task_id}/toggle',
+            json={'actual_value': 2.5},
+        )
         self.assertEqual(res_toggle.status_code, 200)
         toggle_data = res_toggle.get_json()
         self.assertEqual(toggle_data['task']['status'], 'completed')
@@ -103,6 +106,134 @@ class NotebookAppTestCase(unittest.TestCase):
         self.assertEqual(res_analytics.status_code, 200)
         analytics_data = res_analytics.get_json()
         self.assertGreaterEqual(analytics_data['summary']['total_tasks'], 1)
+
+    def test_daily_task_from_yesterday_is_not_checked_today(self):
+        self.app.post('/signup', data={
+            'username': 'dailyuser',
+            'password': 'password123',
+            'confirm_password': 'password123'
+        })
+        user_id = User.query.filter_by(username='dailyuser').one().id
+        task = Task(
+            user_id=user_id,
+            title='Daily reading',
+            category='daily',
+            priority='medium',
+            status='completed',
+        )
+        db.session.add(task)
+        db.session.flush()
+        db.session.add(AnalyticsLog(
+            user_id=user_id,
+            task_id=task.id,
+            log_date=date.today() - timedelta(days=1),
+            category='daily',
+            performance_percentage=100,
+            status='completed',
+        ))
+        db.session.commit()
+
+        response = self.app.get('/tasks')
+
+        self.assertEqual(response.status_code, 200)
+        item = response.data.decode().split(f'data-task-id="{task.id}"', 1)[1].split('</li>', 1)[0]
+        self.assertNotIn('checked', item)
+        dashboard_before = self.app.get('/dashboard')
+        self.assertIn(b'id="today-remaining-count">1', dashboard_before.data)
+
+        marked_today = self.app.post(f'/api/tasks/{task.id}/toggle')
+        self.assertEqual(marked_today.get_json()['task']['status'], 'completed')
+        self.assertTrue(AnalyticsLog.query.filter_by(
+            task_id=task.id,
+            log_date=date.today(),
+            status='completed',
+        ).first())
+        dashboard_after = self.app.get('/dashboard')
+        self.assertIn(b'id="today-remaining-count">0', dashboard_after.data)
+
+    def test_measurable_completion_requires_and_saves_daily_amount(self):
+        self.app.post('/signup', data={
+            'username': 'measureuser',
+            'password': 'password123',
+            'confirm_password': 'password123'
+        })
+        user_id = User.query.filter_by(username='measureuser').one().id
+        task = Task(
+            user_id=user_id,
+            title='Read pages',
+            category='daily',
+            priority='medium',
+            status='pending',
+            is_measurable=True,
+            target_value=10,
+            unit='pages',
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        missing_amount = self.app.post(f'/api/tasks/{task.id}/toggle')
+        self.assertEqual(missing_amount.status_code, 400)
+        self.assertIn('valid amount', missing_amount.get_json()['error'])
+
+        saved = self.app.post(
+            f'/api/tasks/{task.id}/toggle',
+            json={'actual_value': '2.5'},
+        )
+        self.assertEqual(saved.status_code, 200)
+        progress = DailyGoalProgress.query.filter_by(
+            task_id=task.id,
+            log_date=date.today(),
+        ).one()
+        self.assertEqual(float(progress.actual_value), 2.5)
+        self.assertEqual(float(progress.completion_percentage), 25)
+
+    def test_partial_daily_progress_is_visible_in_analytics_with_precision(self):
+        self.app.post('/signup', data={
+            'username': 'stepsuser',
+            'password': 'password123',
+            'confirm_password': 'password123'
+        })
+        user_id = User.query.filter_by(username='stepsuser').one().id
+        task = Task(
+            user_id=user_id,
+            title='Walk 10,000 steps',
+            category='daily',
+            priority='medium',
+            status='pending',
+            is_measurable=True,
+            target_value=10000,
+            unit='steps',
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        first_progress = self.app.post(
+            f'/api/tasks/{task.id}/toggle',
+            json={'actual_value': '2000'},
+        )
+        self.assertEqual(first_progress.status_code, 200)
+        self.assertEqual(first_progress.get_json()['task']['performance_percentage'], 20.0)
+
+        analytics = self.app.get('/api/analytics?period=today').get_json()
+        self.assertEqual(analytics['summary']['avg_performance'], 20.0)
+        self.assertEqual(analytics['line_chart']['daily_performance'][-1], 20.0)
+        self.assertEqual(analytics['category_stats']['daily']['avg_performance'], 20.0)
+
+        self.app.post(f'/api/tasks/{task.id}/toggle')
+        small_progress = self.app.post(
+            f'/api/tasks/{task.id}/toggle',
+            json={'actual_value': '0.5'},
+        )
+        self.assertEqual(small_progress.status_code, 200)
+        self.assertEqual(small_progress.get_json()['task']['performance_percentage'], 0.005)
+
+        analytics = self.app.get('/api/analytics?period=today').get_json()
+        self.assertEqual(analytics['summary']['avg_performance'], 0.005)
+        self.assertEqual(analytics['line_chart']['daily_performance'][-1], 0.005)
+        self.assertEqual(analytics['category_stats']['daily']['avg_performance'], 0.005)
+        tasks_page = self.app.get('/tasks')
+        self.assertIn(b'0.005%', tasks_page.data)
+
 
 if __name__ == '__main__':
     unittest.main()

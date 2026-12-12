@@ -79,12 +79,103 @@ function initTaskForm() {
 }
 
 function initTaskInteractions() {
+  const progressModal = document.getElementById('progress-modal');
+  const progressForm = document.getElementById('progress-form');
+  const progressInput = document.getElementById('progress-actual');
+  const progressUnit = document.getElementById('progress-unit');
+  const progressTarget = document.getElementById('progress-target');
+  const progressTaskName = document.getElementById('progress-task-name');
+  const progressError = document.getElementById('progress-error');
+  let progressTaskItem = null;
+
+  function closeProgressModal() {
+    if (!progressModal) return;
+    progressModal.classList.remove('active');
+    progressModal.setAttribute('aria-hidden', 'true');
+    progressTaskItem = null;
+  }
+
+  function openProgressModal(taskItem) {
+    progressTaskItem = taskItem;
+    progressInput.value = '';
+    progressUnit.textContent = taskItem.dataset.unit;
+    progressTarget.textContent = `${taskItem.dataset.targetValue} ${taskItem.dataset.unit}`;
+    progressTaskName.textContent = taskItem.querySelector('.task-title').textContent.trim();
+    progressError.textContent = '';
+    progressModal.classList.add('active');
+    progressModal.setAttribute('aria-hidden', 'false');
+    progressInput.focus();
+  }
+
+  document.querySelectorAll('[data-progress-close]').forEach((button) => {
+    button.addEventListener('click', closeProgressModal);
+  });
+
+  if (progressModal) {
+    progressModal.addEventListener('click', (event) => {
+      if (event.target === progressModal) closeProgressModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && progressModal.classList.contains('active')) {
+        closeProgressModal();
+      }
+    });
+  }
+
+  if (progressForm) {
+    progressForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!progressTaskItem) return;
+      const checkbox = progressTaskItem.querySelector('.task-checkbox-input');
+      const taskId = progressTaskItem.dataset.taskId;
+      const submitButton = progressForm.querySelector('[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        const response = await fetch(`/api/tasks/${taskId}/toggle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actual_value: progressInput.value })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          progressError.textContent = result.error || 'Unable to save progress.';
+          return;
+        }
+
+        checkbox.checked = true;
+        progressTaskItem.classList.add('completed');
+        const progressBadge = progressTaskItem.querySelector('[data-progress-badge]');
+        if (progressBadge) {
+          progressBadge.querySelector('[data-actual-value]').textContent = result.task.actual_value;
+          progressBadge.querySelector('[data-percentage]').textContent = result.task.performance_percentage;
+        }
+        const progressBar = progressTaskItem.querySelector('.progress-bar-fill');
+        if (progressBar) {
+          const percentage = Number(result.task.performance_percentage) || 0;
+          progressBar.style.width = `${Math.min(100, Math.max(0, percentage))}%`;
+        }
+        updateQuickStats();
+        closeProgressModal();
+        showToast('Progress saved for today.', 'success');
+      } catch (error) {
+        progressError.textContent = 'Unable to save progress. Check your connection and try again.';
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+  }
+
   // Delegate click listeners on task list
   document.addEventListener('change', async (e) => {
     if (e.target.matches('.task-checkbox-input')) {
       const checkbox = e.target;
       const taskItem = checkbox.closest('.task-item');
       const taskId = taskItem.getAttribute('data-task-id');
+      if (checkbox.checked && taskItem.dataset.isMeasurable === 'true') {
+        checkbox.checked = false;
+        openProgressModal(taskItem);
+        return;
+      }
 
       try {
         const response = await fetch(`/api/tasks/${taskId}/toggle`, {
@@ -92,16 +183,19 @@ function initTaskInteractions() {
         });
         const result = await response.json();
 
-        if (result.success) {
+        if (response.ok && result.success) {
           if (result.task.status === 'completed') {
             taskItem.classList.add('completed');
-            showToast('Task marked as completed! ✍️', 'success');
+            showToast('Task marked as completed.', 'success');
           } else {
             taskItem.classList.remove('completed');
             showToast('Task restored to pending.', 'info');
           }
           // Update header quick stats if present
           updateQuickStats();
+        } else {
+          checkbox.checked = !checkbox.checked;
+          showToast(result.error || 'Unable to update task status.', 'danger');
         }
       } catch (err) {
         console.error(err);
@@ -205,11 +299,16 @@ function openNewTaskModal(category = 'daily') {
 
 async function updateQuickStats() {
   try {
-    const response = await fetch('/api/analytics?period=today');
+    const response = await fetch('/api/tasks');
     const data = await response.json();
     const statsElem = document.getElementById('today-remaining-count');
     if (statsElem) {
-      statsElem.innerText = data.summary.pending_tasks;
+      const todayTasks = data.tasks.filter((task) =>
+        task.category === 'daily' || task.due_date === data.today
+      );
+      statsElem.innerText = todayTasks.filter((task) => !task.completed_today).length;
     }
-  } catch(e) {}
+  } catch (error) {
+    console.error('Unable to refresh today\'s task count.', error);
+  }
 }

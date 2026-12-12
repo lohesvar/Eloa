@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Daily tasks | Eloa{% endblock %}
+
+{% block page_css %}
+  <link rel="stylesheet" href="{% static 'django/css/tasks.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="task-board">
+  <div class="board-heading">
+    <div>
+      <p class="eyebrow">Daily workspace</p>
+      <h1>Tasks</h1>
+    </div>
+  </div>
+
+  {% if task_items %}
+    <div class="task-list">
+      {% for task in task_items %}
+        <article class="task-row" data-task-id="{{ task.id }}">
+          <label class="completion-control">
+            <input
+              type="checkbox"
+              class="{% if task.is_measurable %}measurable-task-checkbox{% else %}regular-task-checkbox{% endif %}"
+              {% if task.status == "completed" %}checked{% endif %}
+              aria-label="{% if task.is_measurable %}Enter daily quantity for{% else %}Complete{% endif %} {{ task.title }}"
+            >
+            <span aria-hidden="true"></span>
+          </label>
+
+          <div class="task-details">
+            <h2>{{ task.title }}</h2>
+            {% if task.description %}
+              <p>{{ task.description }}</p>
+            {% endif %}
+            {% if task.is_measurable %}
+              <p class="goal-summary">
+                Daily target: {{ task.target_value|floatformat:"-4" }} {{ task.unit }}
+              </p>
+            {% endif %}
+          </div>
+
+          {% if task.is_measurable %}
+            <button type="button" class="open-progress-button" data-open-progress>
+              Enter today's progress
+            </button>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-state">No tasks are available.</p>
+  {% endif %}
+</section>
+
+<div id="progress-dialog" class="progress-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="progress-dialog-title">
+  <div class="dialog-card">
+    <div class="dialog-header">
+      <div>
+        <p class="eyebrow">Daily quantity</p>
+        <h2 id="progress-dialog-title">Record progress</h2>
+      </div>
+      <button type="button" class="dialog-close" data-close-progress aria-label="Close">&times;</button>
+    </div>
+
+    <form id="progress-form">
+      <input type="hidden" id="progress-task-id">
+      <label for="progress-date">Date</label>
+      <input type="date" id="progress-date" value="{{ today|date:'Y-m-d' }}" required>
+
+      <label for="progress-actual">Amount completed</label>
+      <div class="quantity-row">
+        <input type="number" id="progress-actual" min="0" step="0.0001" required>
+        <span id="progress-unit"></span>
+      </div>
+
+      <label for="progress-target">Daily target</label>
+      <output id="progress-target"></output>
+
+      <label for="progress-notes">Notes <span>(optional)</span></label>
+      <textarea id="progress-notes" maxlength="5000" rows="3"></textarea>
+
+      <label class="mark-complete-row">
+        <input type="checkbox" id="mark-task-complete">
+        <span>Also mark the task as complete</span>
+      </label>
+
+      <p id="progress-status" class="progress-status" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-close-progress>Cancel</button>
+        <button type="submit" class="primary-button">Save progress</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_js %}
+  <script src="{% static 'django/js/progress.js' %}"></script>
+{% endblock %}

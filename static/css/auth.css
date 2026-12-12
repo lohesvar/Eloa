@@ -29,8 +29,8 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 5px;
-  background: linear-gradient(90deg, var(--accent-amber), var(--accent-red));
+  height: 2px;
+  background: var(--paper-border);
 }
 
 .auth-header {
@@ -72,10 +72,6 @@
   text-decoration: none;
   font-weight: 600;
   transition: var(--transition);
-}
-
-[data-theme="dark"] .auth-footer a {
-  color: var(--accent-red);
 }
 
 .auth-footer a:hover {

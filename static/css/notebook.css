@@ -276,10 +276,6 @@
   border-color: var(--accent-amber);
 }
 
-[data-theme="dark"] .custom-checkbox:hover .checkbox-box {
-  border-color: var(--accent-red);
-}
-
 .custom-checkbox input:checked + .checkbox-box {
   background: var(--accent-green-light);
   border-color: var(--accent-green);

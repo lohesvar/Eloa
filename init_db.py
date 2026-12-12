@@ -42,17 +42,6 @@ def initialize_database(username=None, password=None):
                     db.session.commit()
                     print(f"User '{new_user.username}' created successfully with ID {new_user.id}!")
 
-                    # Append user details to registered_users.md table
-                    log_filepath = os.path.join(app.root_path, 'registered_users.md')
-                    reg_time = new_user.created_at.strftime('%Y-%m-%d %H:%M:%S') if new_user.created_at else datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
-                    log_line = f"| {new_user.id} | {new_user.username} | {password} | {reg_time} |\n"
-                    
-                    if not os.path.exists(log_filepath):
-                        with open(log_filepath, 'w', encoding='utf-8') as f:
-                            f.write("# Registered Users Log\n\n| User ID | Username | Password | Registration Date |\n|---------|----------|----------|-------------------|\n")
-                    with open(log_filepath, 'a', encoding='utf-8') as f:
-                        f.write(log_line)
-                    print(f"User '{new_user.username}' logged into registered_users.md.")
 
         user_count = User.query.count()
         task_count = Task.query.count()

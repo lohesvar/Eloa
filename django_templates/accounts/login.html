@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Sign in | Eloa{% endblock %}
+
+{% block page_css %}
+  <style>
+    .auth-shell { min-height:calc(100vh - 128px); display:grid; place-items:center; }
+    .auth-card { width:min(420px,100%); border:1px solid var(--line); background:var(--paper); box-shadow:0 18px 50px var(--shadow); padding:28px; }
+    .auth-card h1 { margin:6px 0 22px; }
+    .auth-card form { display:grid; gap:8px; }
+    .auth-card input { min-height:44px; border:1px solid var(--line); background:var(--cream); color:var(--ink); padding:9px 10px; }
+    .auth-card .primary-button { min-height:44px; margin-top:10px; border:1px solid var(--green); background:var(--green); color:#fff; cursor:pointer; }
+    .eyebrow { margin:0; color:var(--green-soft); font-size:.75rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+  </style>
+{% endblock %}
+
+{% block content %}
+<section class="auth-shell">
+  <div class="auth-card">
+    <p class="eyebrow">Personal workspace</p>
+    <h1>Sign in to Eloa</h1>
+
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+
+      <label for="{{ form.username.id_for_label }}">Username</label>
+      {{ form.username }}
+      {{ form.username.errors }}
+
+      <label for="{{ form.password.id_for_label }}">Password</label>
+      {{ form.password }}
+      {{ form.password.errors }}
+
+      <button type="submit" class="primary-button">Sign in</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

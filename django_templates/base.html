@@ -1,0 +1,82 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Eloa{% endblock %}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --cream: #F5F1E7; --surface: #E8E2D4; --green: #345B46;
+      --green-soft: #78917B; --ink: #263229; --line: #C9C1AF;
+      --paper: #FBF9F2; --muted: #687166;
+      --shadow: rgba(52,91,70,.12); --header: #F5F1E7;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --cream: #24212A; --surface: #34303B; --green: #81708F;
+      --green-soft: #B9A9C8; --ink: #F1EDF4; --line: #4D4756;
+      --paper: #34303B; --muted: #C7BFD0;
+      --shadow: rgba(0,0,0,.24); --header: #24212A;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--cream); color: var(--ink); font-family: system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .app-header { min-height:64px; display:flex; align-items:center; justify-content:space-between; padding:0 24px; border-bottom:1px solid var(--line); background:var(--header); }
+    .brand { color:var(--green); font-weight:800; text-decoration:none; font-size:1.25rem; }
+    .header-actions { display:flex; align-items:center; gap:10px; }
+    .app-nav { display:flex; gap:8px; }
+    .app-nav a { color:var(--ink); text-decoration:none; }
+    .current-user { color:var(--muted); font-size:.9rem; }
+    .theme-toggle { min-width:78px; min-height:36px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:4px; cursor:pointer; }
+    .page-shell { width:min(980px,calc(100% - 32px)); margin:32px auto; }
+    @media(max-width:640px) {
+      .app-header { padding:0 16px; }
+      .page-shell { width:calc(100% - 24px); margin:20px auto; }
+      .current-user,.app-nav { display:none; }
+    }
+  </style>
+  {% block page_css %}{% endblock %}
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="{% url 'django-task-board' %}" aria-label="Eloa tasks">Eloa</a>
+    {% if request.user.is_authenticated %}
+      <div class="header-actions">
+        <nav class="app-nav" aria-label="Django application">
+          <a href="{% url 'django-task-board' %}">Tasks</a>
+          <a href="{% url 'django-goal-analytics' %}">Analytics</a>
+        </nav>
+        <span class="current-user">{{ request.user.username }}</span>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme">
+          Theme
+        </button>
+      </div>
+    {% else %}
+      <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme">
+          Theme
+        </button>
+      </div>
+    {% endif %}
+  </header>
+  <main class="page-shell">
+    {% block content %}{% endblock %}
+  </main>
+  <script>
+    (function () {
+      var stored = localStorage.getItem("eloa-django-theme");
+      var preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = stored || preferred;
+      document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+          document.documentElement.dataset.theme = next;
+          localStorage.setItem("eloa-django-theme", next);
+        });
+      });
+    })();
+  </script>
+  {% block page_js %}{% endblock %}
+</body>
+</html>

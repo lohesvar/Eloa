@@ -9,7 +9,7 @@
   <div class="notebook-header">
     <div>
       <h1 class="notebook-title">
-        <span>✍️</span> Welcome back, {{ current_user.username }}
+        Welcome back, {{ current_user.username }}
       </h1>
       <p class="notebook-subtitle">{{ today_date }}</p>
     </div>
@@ -23,12 +23,11 @@
   </div>
 
   <!-- Summary Cards Banner -->
-  <div class="notebook-section" style="margin-bottom: 2rem;">
+  <div class="notebook-section notebook-summary">
     <div class="analytics-grid">
       <div class="stat-card">
         <div class="stat-header">
           <span>Today's Remaining</span>
-          <div class="stat-icon" style="background: var(--accent-amber-light); color: var(--accent-amber);">⌛</div>
         </div>
         <div class="stat-value" id="today-remaining-count">{{ remaining_today_count }}</div>
         <div class="stat-subtext">out of {{ today_tasks|length }} scheduled today</div>
@@ -37,7 +36,6 @@
       <div class="stat-card">
         <div class="stat-header">
           <span>Overall Completion Rate</span>
-          <div class="stat-icon" style="background: var(--accent-green-light); color: var(--accent-green);">🎯</div>
         </div>
         <div class="stat-value">{{ completion_rate }}%</div>
         <div class="stat-subtext">{{ completed_today_count }} finished today</div>
@@ -46,7 +44,6 @@
       <div class="stat-card">
         <div class="stat-header">
           <span>Active Streak</span>
-          <div class="stat-icon" style="background: var(--accent-red-light); color: var(--accent-red);">🔥</div>
         </div>
         <div class="stat-value">{{ streak }} days</div>
         <div class="stat-subtext">Keep the momentum going!</div>
@@ -58,7 +55,7 @@
   <div class="notebook-section">
     <div class="section-header-bar">
       <h2 class="section-title">
-        <span>☀️</span> Today's Focus Tasks
+        Today's Focus Tasks
       </h2>
       <a href="{{ url_for('tasks') }}" style="color: var(--accent-amber); text-decoration: none; font-size: 0.9rem; font-weight: 600;">
         View Full Notebook &rarr;
@@ -68,10 +65,16 @@
     {% if today_tasks %}
       <ul class="task-list">
         {% for task in today_tasks %}
-          <li class="task-item {{ 'completed' if task.status == 'completed' }}" data-task-id="{{ task.id }}">
+          <li
+            class="task-item {{ 'completed' if task.completed_today }}"
+            data-task-id="{{ task.id }}"
+            data-is-measurable="{{ 'true' if task.is_measurable else 'false' }}"
+            data-target-value="{{ task.target_value or '' }}"
+            data-unit="{{ task.unit or '' }}"
+          >
             
             <label class="custom-checkbox">
-              <input type="checkbox" class="task-checkbox-input" {{ 'checked' if task.status == 'completed' }}>
+              <input type="checkbox" class="task-checkbox-input" {{ 'checked' if task.completed_today }}>
               <div class="checkbox-box">
                 <svg class="check-svg" viewBox="0 0 24 24">
                   <polyline points="20 6 9 17 4 12"></polyline>
@@ -93,15 +96,15 @@
                 {% endif %}
 
                 {% if task.is_measurable and task.target_value %}
-                  <span class="meta-badge" style="background: var(--badge-bg); color: var(--text-main);">
-                    📊 {{ task.actual_value or 0 }} / {{ task.target_value }} {{ task.unit or '' }} ({{ task.performance_percentage }}%)
+                  <span class="meta-badge measurable-progress" data-progress-badge>
+                    <span data-actual-value>{{ task.today_actual_value if task.category == 'daily' else (task.actual_value or 0) }}</span> / {{ task.target_value }} {{ task.unit or '' }} (<span data-percentage>{{ task.today_performance_percentage if task.category == 'daily' else task.performance_percentage }}</span>%)
                   </span>
                 {% endif %}
               </div>
 
               {% if task.is_measurable and task.target_value %}
                 <div class="progress-bar-wrap">
-                  <div class="progress-bar-fill" style="width: {{ task.performance_percentage }}%;"></div>
+                  <div class="progress-bar-fill" style="width: {{ task.today_performance_percentage if task.category == 'daily' else task.performance_percentage }}%;"></div>
                 </div>
               {% endif %}
             </div>

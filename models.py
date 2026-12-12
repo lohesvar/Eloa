@@ -70,7 +70,7 @@ class Task(db.Model):
         if self.is_measurable and self.target_value and self.target_value > 0:
             if self.actual_value is not None:
                 val = (self.actual_value / self.target_value) * 100.0
-                return round(val, 1)
+                return round(val, 3)
             return 0.0
         
         # Non-measurable fallback mapping
@@ -133,3 +133,31 @@ class AnalyticsLog(db.Model):
             'performance_percentage': self.performance_percentage,
             'status': self.status
         }
+
+
+class DailyGoalProgress(db.Model):
+    __tablename__ = 'daily_goal_progress'
+    __table_args__ = (
+        db.UniqueConstraint('task_id', 'log_date', name='uq_daily_goal_progress_task_date'),
+        db.CheckConstraint('actual_value >= 0', name='ck_daily_goal_progress_actual_nonnegative'),
+        db.CheckConstraint('target_value_snapshot > 0', name='ck_daily_goal_progress_target_positive'),
+        db.CheckConstraint('completion_percentage >= 0', name='ck_daily_goal_progress_percentage_nonnegative'),
+        db.Index('idx_goal_progress_user_date', 'user_id', 'log_date'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('task.id', ondelete='CASCADE'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    log_date = db.Column(db.Date, nullable=False)
+    actual_value = db.Column(db.Numeric(12, 4), nullable=False)
+    target_value_snapshot = db.Column(db.Numeric(12, 4), nullable=False)
+    unit_snapshot = db.Column(db.String(50), nullable=False)
+    completion_percentage = db.Column(db.Numeric(8, 3), nullable=False)
+    notes = db.Column(db.Text, nullable=False, default='')
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

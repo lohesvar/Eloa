@@ -1,12 +1,68 @@
 import os
 from datetime import datetime, date, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import math
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from sqlalchemy import func, text
 from supabase import create_client, Client
 
 from config import Config
-from models import db, User, Task, AnalyticsLog
+from models import db, User, Task, AnalyticsLog, DailyGoalProgress
+
+
+def _apply_completion_state(tasks, user_id, today):
+    task_ids = [task.id for task in tasks]
+    if not task_ids:
+        return
+
+    daily_progress = DailyGoalProgress.query.filter(
+        DailyGoalProgress.user_id == user_id,
+        DailyGoalProgress.log_date == today,
+        DailyGoalProgress.task_id.in_(task_ids),
+    ).all()
+    progress_by_task = {row.task_id: row for row in daily_progress}
+    daily_logs = AnalyticsLog.query.filter(
+        AnalyticsLog.user_id == user_id,
+        AnalyticsLog.log_date == today,
+        AnalyticsLog.status == 'completed',
+        AnalyticsLog.task_id.in_(task_ids),
+    ).all()
+    logs_by_task = {row.task_id: row for row in daily_logs}
+
+    for task in tasks:
+        progress = progress_by_task.get(task.id)
+        if task.category == 'daily':
+            task.completed_today = bool(
+                progress if task.is_measurable else logs_by_task.get(task.id)
+            )
+            task.today_actual_value = (
+                float(progress.actual_value) if progress else 0
+            )
+            task.today_performance_percentage = (
+                float(progress.completion_percentage)
+                if progress
+                else 0
+            )
+        else:
+            task.completed_today = task.status == 'completed'
+            task.today_actual_value = task.actual_value or 0
+            task.today_performance_percentage = task.performance_percentage
+
+
+def _quantity_from_input(value):
+    try:
+        quantity = Decimal(str(value)).quantize(
+            Decimal('0.0001'),
+            rounding=ROUND_HALF_UP,
+        )
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError('Enter a valid amount completed.')
+    if not quantity.is_finite() or quantity < 0:
+        raise ValueError('Amount completed must be a non-negative number.')
+    if quantity > Decimal('99999999.9999'):
+        raise ValueError('Amount completed is too large.')
+    return quantity
 
 
 def create_app(config_class=Config):
@@ -31,8 +87,25 @@ def create_app(config_class=Config):
     with app.app_context():
         try:
             db.create_all()
+            if db.engine.dialect.name == 'postgresql':
+                roles = {
+                    row[0]
+                    for row in db.session.execute(text(
+                        "SELECT rolname FROM pg_roles "
+                        "WHERE rolname IN ('anon', 'authenticated')"
+                    ))
+                }
+                if roles == {'anon', 'authenticated'}:
+                    db.session.execute(text(
+                        'ALTER TABLE daily_goal_progress ENABLE ROW LEVEL SECURITY'
+                    ))
+                    db.session.execute(text(
+                        'REVOKE ALL ON TABLE daily_goal_progress FROM anon, authenticated'
+                    ))
+                db.session.commit()
         except Exception as e:
             app.logger.error(f"Database initialization deferred/failed: {e}")
+            db.session.rollback()
 
     # --- AUTHENTICATION ROUTES ---
 
@@ -69,19 +142,6 @@ def create_app(config_class=Config):
             db.session.add(new_user)
             db.session.commit()
 
-            # Append new user details to registered_users.md table
-            log_filepath = os.path.join(app.root_path, 'registered_users.md')
-            reg_time = new_user.created_at.strftime('%Y-%m-%d %H:%M:%S') if new_user.created_at else datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
-            log_line = f"| {new_user.id} | {new_user.username} | {password} | {reg_time} |\n"
-            
-            try:
-                if not os.path.exists(log_filepath):
-                    with open(log_filepath, 'w', encoding='utf-8') as f:
-                        f.write("# Registered Users Log\n\n| User ID | Username | Password | Registration Date |\n|---------|----------|----------|-------------------|\n")
-                with open(log_filepath, 'a', encoding='utf-8') as f:
-                    f.write(log_line)
-            except Exception as e:
-                app.logger.error(f"Error updating registered_users.md: {e}")
             login_user(new_user)
             flash(f'Welcome to your personal productivity notebook, {username}!', 'success')
             return redirect(url_for('dashboard'))
@@ -124,6 +184,11 @@ def create_app(config_class=Config):
     # --- MAIN APPLICATION PAGES ---
 
     @app.route('/')
+    def home():
+        if current_user.is_authenticated:
+            return redirect(url_for('dashboard'))
+        return render_template('home.html')
+
     @app.route('/dashboard')
     @login_required
     def dashboard():
@@ -131,8 +196,9 @@ def create_app(config_class=Config):
         user_tasks = Task.query.filter_by(user_id=current_user.id).all()
         
         today_tasks = [t for t in user_tasks if t.category == 'daily' or t.due_date == today]
-        remaining_today = [t for t in today_tasks if t.status == 'pending']
-        completed_today = [t for t in today_tasks if t.status == 'completed']
+        _apply_completion_state(today_tasks, current_user.id, today)
+        remaining_today = [t for t in today_tasks if not t.completed_today]
+        completed_today = [t for t in today_tasks if t.completed_today]
         
         total_count = len(user_tasks)
         completed_count = len([t for t in user_tasks if t.status == 'completed'])
@@ -172,6 +238,8 @@ def create_app(config_class=Config):
         long_term = Task.query.filter_by(user_id=current_user.id, category='long_term').order_by(Task.due_date.asc(), Task.created_at.desc()).all()
         short_term = Task.query.filter_by(user_id=current_user.id, category='short_term').order_by(Task.due_date.asc(), Task.created_at.desc()).all()
         daily = Task.query.filter_by(user_id=current_user.id, category='daily').order_by(Task.due_date.asc(), Task.created_at.desc()).all()
+        all_tasks = long_term + short_term + daily
+        _apply_completion_state(all_tasks, current_user.id, date.today())
 
         return render_template(
             'tasks.html',
@@ -228,6 +296,17 @@ def create_app(config_class=Config):
 
                 if not title:
                     return jsonify({'success': False, 'error': 'Task title is required'}), 400
+                if is_measurable and (
+                    target_value is None
+                    or not math.isfinite(target_value)
+                    or target_value <= 0
+                    or target_value > 99999999.9999
+                    or not unit
+                ):
+                    return jsonify({
+                        'success': False,
+                        'error': 'Measurable tasks need a positive target and a unit.',
+                    }), 400
 
                 due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date() if due_date_str else None
 
@@ -251,10 +330,20 @@ def create_app(config_class=Config):
             except Exception as e:
                 db.session.rollback()
                 app.logger.error(f"Error saving task: {e}")
-                return jsonify({'success': False, 'error': f"Failed to save task: {str(e)}"}), 500
+                app.logger.exception("Failed to save task")
+                return jsonify({'success': False, 'error': 'Failed to save task'}), 500
 
         user_tasks = Task.query.filter_by(user_id=current_user.id).all()
-        return jsonify({'tasks': [t.to_dict() for t in user_tasks]})
+        today = date.today()
+        _apply_completion_state(user_tasks, current_user.id, today)
+        task_data = []
+        for task in user_tasks:
+            item = task.to_dict()
+            item['completed_today'] = task.completed_today
+            if task.category == 'daily':
+                item['status'] = 'completed' if task.completed_today else 'pending'
+            task_data.append(item)
+        return jsonify({'tasks': task_data, 'today': today.isoformat()})
 
 
     @app.route('/api/tasks/<int:task_id>', methods=['PUT', 'DELETE'])
@@ -264,6 +353,7 @@ def create_app(config_class=Config):
 
         if request.method == 'DELETE':
             AnalyticsLog.query.filter_by(task_id=task.id, user_id=current_user.id).delete()
+            DailyGoalProgress.query.filter_by(task_id=task.id, user_id=current_user.id).delete()
             db.session.delete(task)
             db.session.commit()
             return jsonify({'success': True, 'message': 'Task deleted successfully'})
@@ -293,6 +383,18 @@ def create_app(config_class=Config):
         if 'notes' in data:
             task.notes = data['notes'].strip()
 
+        if task.is_measurable and (
+            task.target_value is None
+            or not math.isfinite(task.target_value)
+            or task.target_value <= 0
+            or task.target_value > 99999999.9999
+            or not task.unit
+        ):
+            return jsonify({
+                'success': False,
+                'error': 'Measurable tasks need a positive target and a unit.',
+            }), 400
+
         db.session.commit()
         return jsonify({'success': True, 'task': task.to_dict()})
 
@@ -301,31 +403,105 @@ def create_app(config_class=Config):
     @login_required
     def api_toggle_task(task_id):
         task = Task.query.filter_by(id=task_id, user_id=current_user.id).first_or_404()
-        
-        if task.status == 'completed':
-            task.status = 'pending'
-            task.completed_at = None
-            AnalyticsLog.query.filter_by(task_id=task.id, user_id=current_user.id).delete()
-        else:
-            task.status = 'completed'
-            task.completed_at = datetime.now(timezone.utc)
-            if not task.is_measurable or task.actual_value is None:
-                if task.is_measurable and task.target_value:
-                    task.actual_value = task.target_value
-                task.progress_assessment = 'completed'
+        today = date.today()
+        is_daily = task.category == 'daily'
+        progress = DailyGoalProgress.query.filter_by(
+            task_id=task.id,
+            user_id=current_user.id,
+            log_date=today,
+        ).first()
+        daily_log = AnalyticsLog.query.filter_by(
+            task_id=task.id,
+            user_id=current_user.id,
+            log_date=today,
+            status='completed',
+        ).first()
+        completed = bool(progress) if task.is_measurable and is_daily else (
+            bool(daily_log) if is_daily else task.status == 'completed'
+        )
 
-            log = AnalyticsLog(
+        if completed:
+            if is_daily:
+                if progress:
+                    db.session.delete(progress)
+                AnalyticsLog.query.filter_by(
+                    task_id=task.id,
+                    user_id=current_user.id,
+                    log_date=today,
+                    status='completed',
+                ).delete()
+            else:
+                task.status = 'pending'
+                task.completed_at = None
+        else:
+            actual = None
+            percentage = task.performance_percentage
+            if task.is_measurable:
+                if (
+                    task.target_value is None
+                    or not math.isfinite(task.target_value)
+                    or task.target_value <= 0
+                    or task.target_value > 99999999.9999
+                    or not task.unit
+                ):
+                    return jsonify({
+                        'success': False,
+                        'error': 'This measurable task needs a positive target and a unit.',
+                    }), 400
+                try:
+                    actual = _quantity_from_input(
+                        (request.get_json(silent=True) or {}).get('actual_value')
+                    )
+                except ValueError as exc:
+                    return jsonify({'success': False, 'error': str(exc)}), 400
+
+                target = Decimal(str(task.target_value)).quantize(
+                    Decimal('0.0001'),
+                    rounding=ROUND_HALF_UP,
+                )
+                percentage_value = (
+                    actual * Decimal('100') / target
+                ).quantize(
+                    Decimal('0.001'),
+                    rounding=ROUND_HALF_UP,
+                )
+                if percentage_value > Decimal('99999.999'):
+                    return jsonify({
+                        'success': False,
+                        'error': 'Amount completed is too large for this target.',
+                    }), 400
+                percentage = float(percentage_value)
+                task.actual_value = float(actual)
+                task.progress_assessment = 'completed'
+                progress = progress or DailyGoalProgress(
+                    task_id=task.id,
+                    user_id=current_user.id,
+                    log_date=today,
+                )
+                progress.actual_value = actual
+                progress.target_value_snapshot = target
+                progress.unit_snapshot = task.unit
+                progress.completion_percentage = percentage
+                db.session.add(progress)
+
+            if not is_daily:
+                task.status = 'completed'
+                task.completed_at = datetime.now(timezone.utc)
+            log = daily_log or AnalyticsLog(
                 user_id=current_user.id,
                 task_id=task.id,
-                log_date=date.today(),
+                log_date=today,
                 category=task.category,
-                performance_percentage=task.performance_percentage,
-                status='completed'
             )
+            log.performance_percentage = percentage
+            log.status = 'completed'
             db.session.add(log)
 
         db.session.commit()
-        return jsonify({'success': True, 'task': task.to_dict()})
+        task_data = task.to_dict()
+        task_data['status'] = 'completed' if not completed else 'pending'
+        task_data['actual_value'] = task.actual_value
+        return jsonify({'success': True, 'task': task_data})
 
 
     @app.route('/api/analytics', methods=['GET'])
@@ -351,8 +527,25 @@ def create_app(config_class=Config):
         
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks > 0 else 0.0
         
-        performances = [t.performance_percentage for t in user_tasks if t.status == 'completed']
-        avg_performance = round(sum(performances) / len(performances), 1) if performances else 0.0
+        analytics_logs = AnalyticsLog.query.filter_by(
+            user_id=current_user.id,
+        ).all()
+        logs_by_date = {}
+        logs_by_category = {}
+        for log in analytics_logs:
+            logs_by_date.setdefault(log.log_date, []).append(log)
+            logs_by_category.setdefault(log.category, []).append(log)
+
+        performances = [
+            task.performance_percentage
+            for task in user_tasks
+            if task.category != 'daily' and task.status == 'completed'
+        ]
+        performances.extend(
+            log.performance_percentage
+            for log in logs_by_category.get('daily', [])
+        )
+        avg_performance = round(sum(performances) / len(performances), 3) if performances else 0.0
 
         days_range = (today - start_date).days + 1
         dates_list = [(start_date + timedelta(days=i)) for i in range(days_range)]
@@ -364,14 +557,11 @@ def create_app(config_class=Config):
         for d in dates_list:
             line_labels.append(d.strftime('%b %d'))
             
-            day_logs = AnalyticsLog.query.filter(
-                AnalyticsLog.user_id == current_user.id,
-                AnalyticsLog.log_date == d
-            ).all()
+            day_logs = logs_by_date.get(d, [])
             
             if day_logs:
                 avg_p = sum(l.performance_percentage for l in day_logs) / len(day_logs)
-                daily_perf_data.append(round(avg_p, 1))
+                daily_perf_data.append(round(avg_p, 3))
             else:
                 daily_perf_data.append(0.0)
 
@@ -386,8 +576,14 @@ def create_app(config_class=Config):
             cat_tasks = [t for t in user_tasks if t.category == cat]
             cat_total = len(cat_tasks)
             cat_comp = len([t for t in cat_tasks if t.status == 'completed'])
-            cat_perfs = [t.performance_percentage for t in cat_tasks]
-            cat_avg_perf = round(sum(cat_perfs) / len(cat_perfs), 1) if cat_perfs else 0.0
+            if cat == 'daily':
+                cat_perfs = [
+                    log.performance_percentage
+                    for log in logs_by_category.get(cat, [])
+                ]
+            else:
+                cat_perfs = [task.performance_percentage for task in cat_tasks]
+            cat_avg_perf = round(sum(cat_perfs) / len(cat_perfs), 3) if cat_perfs else 0.0
             
             category_stats[cat] = {
                 'total': cat_total,
@@ -396,8 +592,7 @@ def create_app(config_class=Config):
                 'avg_performance': cat_avg_perf
             }
 
-        logs = AnalyticsLog.query.filter_by(user_id=current_user.id).order_by(AnalyticsLog.log_date.desc()).all()
-        unique_dates = sorted(list(set(l.log_date for l in logs)), reverse=True)
+        unique_dates = sorted(logs_by_date, reverse=True)
         
         current_streak = 0
         check_date = today
@@ -459,14 +654,14 @@ def create_app(config_class=Config):
             db_error = None
         except Exception as e:
             db_connected = False
-            db_error = str(e)
+            db_error = "Database connection failed"
             
         return jsonify({
             'status': 'healthy' if db_connected else 'error',
             'database_type': db_type,
             'is_supabase': is_postgres,
             'db_connected': db_connected,
-            'db_error': db_error,
+            'database_available': db_connected,
         }), 200 if db_connected else 500
 
     @app.errorhandler(500)
@@ -475,8 +670,7 @@ def create_app(config_class=Config):
         app.logger.error(f"500 Internal Error: {e}")
         return jsonify({
             "error": "Internal Server Error",
-            "message": str(e),
-            "hint": "Check /health endpoint or DATABASE_URL environment variable in Vercel settings."
+            "message": "An unexpected server error occurred."
         }), 500
 
 

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Goal analytics | Eloa{% endblock %}
+
+{% block page_css %}
+  <link rel="stylesheet" href="{% static 'django/css/analytics.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="analytics-page">
+  <div class="analytics-heading">
+    <div>
+      <p class="eyebrow">Numerical goals</p>
+      <h1>Goal analytics</h1>
+    </div>
+    <label for="period-select">
+      Period
+      <select id="period-select">
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="all">All time</option>
+      </select>
+    </label>
+  </div>
+
+  {% if goals %}
+    <div class="goal-analytics-layout">
+      <aside class="goal-list" aria-label="Measurable goals">
+        {% for goal in goals %}
+          <button
+            type="button"
+            class="goal-selector {% if forloop.first %}active{% endif %}"
+            data-goal-id="{{ goal.id }}"
+            data-goal-title="{{ goal.title }}"
+          >
+            {{ goal.title }}
+          </button>
+        {% endfor %}
+      </aside>
+
+      <div class="analytics-results">
+        <h2 id="analytics-title">{{ goals.0.title }}</h2>
+        <div class="metric-grid">
+          <article><span>Daily target</span><strong id="metric-target">-</strong></article>
+          <article><span>Today's actual</span><strong id="metric-today">-</strong></article>
+          <article><span>Today's achievement</span><strong id="metric-today-percent">-</strong></article>
+          <article><span>Total actual</span><strong id="metric-total">-</strong></article>
+          <article><span>Average per logged day</span><strong id="metric-average">-</strong></article>
+          <article><span>Target achieved</span><strong id="metric-achieved">-</strong></article>
+          <article><span>Logged days</span><strong id="metric-logged">-</strong></article>
+          <article><span>Consistency</span><strong id="metric-consistency">-</strong></article>
+          <article><span>Best-performing day</span><strong id="metric-best">-</strong></article>
+        </div>
+
+        <div class="chart-grid">
+          <article class="chart-card">
+            <h3>Actual versus target</h3>
+            <canvas id="actual-target-chart"></canvas>
+          </article>
+          <article class="chart-card">
+            <h3>Achievement percentage</h3>
+            <canvas id="achievement-chart"></canvas>
+          </article>
+        </div>
+
+        <div class="history-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Actual</th>
+                <th>Target</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <p class="empty-state">No measurable goals are available.</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block page_js %}
+  {% if goals %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="{% static 'django/js/analytics.js' %}"></script>
+  {% endif %}
+{% endblock %}

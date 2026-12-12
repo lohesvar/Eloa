@@ -26,7 +26,6 @@ function initPeriodButtons() {
     });
   });
 }
-
 async function loadAnalyticsData(period = 'week') {
   try {
     const response = await fetch(`/api/analytics?period=${period}`);
@@ -73,6 +72,10 @@ function updateCategoryStats(catStats) {
     const name = catMap[key] || key;
     const item = document.createElement('div');
     item.className = 'cat-progress-item';
+    const rawPerformance = Number(stats.avg_performance);
+    const performance = Number.isFinite(rawPerformance) ? Math.max(0, rawPerformance) : 0;
+    const barWidth = Math.min(100, performance);
+    const percentageLabel = performance.toFixed(3).replace(/\.?0+$/, '');
     
     let colorClass = 'var(--accent-amber)';
     if (key === 'long_term') colorClass = 'var(--accent-blue)';
@@ -81,10 +84,10 @@ function updateCategoryStats(catStats) {
     item.innerHTML = `
       <div class="cat-label-row">
         <span>${name} (${stats.completed}/${stats.total})</span>
-        <span>${stats.rate}%</span>
+        <span>${percentageLabel}%</span>
       </div>
       <div class="cat-bar-wrap">
-        <div class="cat-bar-fill" style="width: ${stats.rate}%; background: ${colorClass};"></div>
+        <div class="cat-bar-fill" style="width: ${barWidth}%; background: ${colorClass};"></div>
       </div>
     `;
     container.appendChild(item);
@@ -92,9 +95,13 @@ function updateCategoryStats(catStats) {
 }
 
 function renderCharts(data) {
-  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const textColor = isDark ? '#9ea0a6' : '#78736b';
-  const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(180, 170, 155, 0.2)';
+  const styles = getComputedStyle(document.documentElement);
+  const textColor = styles.getPropertyValue('--text-muted').trim();
+  const orange = styles.getPropertyValue('--accent-amber').trim();
+  const cream = styles.getPropertyValue('--text-main').trim();
+  const mutedTeal = styles.getPropertyValue('--accent-green').trim();
+  const surface = styles.getPropertyValue('--paper-bg').trim();
+  const gridColor = 'rgba(168, 185, 173, 0.14)';
 
   // 1. Line Chart
   const lineCtx = document.getElementById('performanceLineChart').getContext('2d');
@@ -108,8 +115,8 @@ function renderCharts(data) {
         {
           label: 'Daily Performance %',
           data: data.line_chart.daily_performance,
-          borderColor: isDark ? '#ff2e43' : '#d97706',
-          backgroundColor: isDark ? 'rgba(255, 46, 67, 0.1)' : 'rgba(217, 119, 6, 0.1)',
+          borderColor: orange,
+          backgroundColor: 'rgba(255, 111, 31, 0.12)',
           borderWidth: 3,
           fill: true,
           tension: 0.35,
@@ -119,7 +126,7 @@ function renderCharts(data) {
         {
           label: 'Overall Completion Rate %',
           data: data.line_chart.overall_completion,
-          borderColor: '#10b981',
+          borderColor: mutedTeal,
           backgroundColor: 'transparent',
           borderWidth: 2,
           borderDash: [5, 5],
@@ -166,12 +173,12 @@ function renderCharts(data) {
           data.pie_chart.overdue
         ],
         backgroundColor: [
-          '#10b981',
-          isDark ? '#3b82f6' : '#d97706',
-          '#ef4444'
+          mutedTeal,
+          orange,
+          cream
         ],
         borderWidth: 2,
-        borderColor: isDark ? '#121216' : '#ffffff'
+        borderColor: surface
       }]
     },
     options: {
@@ -187,10 +194,3 @@ function renderCharts(data) {
     }
   });
 }
-
-// Global hook so main.js theme switcher re-renders chart colors on toggle
-window.renderAnalyticsCharts = () => {
-  const activeBtn = document.querySelector('.period-btn.active');
-  const period = activeBtn ? activeBtn.getAttribute('data-period') : 'week';
-  loadAnalyticsData(period);
-};

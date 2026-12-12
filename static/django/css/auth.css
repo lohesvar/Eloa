@@ -1,0 +1,39 @@
+.auth-shell {
+  min-height: calc(100vh - 128px);
+  display: grid;
+  place-items: center;
+}
+
+.auth-card {
+  width: min(420px, 100%);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 18px 50px var(--shadow);
+  padding: 28px;
+}
+
+.auth-card h1 {
+  margin: 6px 0 22px;
+}
+
+.auth-card form {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-card input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  color: var(--ink);
+  padding: 9px 10px;
+}
+
+.auth-card .primary-button {
+  min-height: 44px;
+  margin-top: 10px;
+  border: 1px solid var(--green);
+  background: var(--green);
+  color: #fff;
+  cursor: pointer;
+}
