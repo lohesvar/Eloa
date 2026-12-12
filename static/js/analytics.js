@@ -72,11 +72,11 @@ function updateCategoryStats(catStats) {
     const name = catMap[key] || key;
     const item = document.createElement('div');
     item.className = 'cat-progress-item';
-    const rawPerformance = Number(stats.avg_performance);
-    const performance = Number.isFinite(rawPerformance) ? Math.max(0, rawPerformance) : 0;
-    const barWidth = Math.min(100, performance);
-    const percentageLabel = performance.toFixed(3).replace(/\.?0+$/, '');
-    
+    const rawRate = Nummber(stats.rate);
+    const achievementRate = Number.isFinite(rawRate) ? Math.min(100, Math.max(0, rawRate)) : 0;
+    const barWidth = achievementRate;
+    const percentageLabel = achievementRate.toFixed(1).replace(/\.0$/, '');
+
     let colorClass = 'var(--accent-amber)';
     if (key === 'long_term') colorClass = 'var(--accent-blue)';
     if (key === 'daily') colorClass = 'var(--accent-green)';
