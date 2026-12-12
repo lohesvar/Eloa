@@ -72,7 +72,7 @@ function updateCategoryStats(catStats) {
     const name = catMap[key] || key;
     const item = document.createElement('div');
     item.className = 'cat-progress-item';
-    const rawRate = Nummber(stats.rate);
+    const rawRate = Number(stats.rate);
     const achievementRate = Number.isFinite(rawRate) ? Math.min(100, Math.max(0, rawRate)) : 0;
     const barWidth = achievementRate;
     const percentageLabel = achievementRate.toFixed(1).replace(/\.0$/, '');
