@@ -3,6 +3,8 @@
   data-task-id="{{ task.id }}"
   data-is-measurable="{{ 'true' if task.is_measurable else 'false' }}"
   data-target-value="{{ task.target_value or '' }}"
+  data-baseline-value="{{ task.baseline_value or '' }}"
+  data-habit-direction="{{ task.habit_direction or 'construction' }}"
   data-unit="{{ task.unit or '' }}"
 >
   
@@ -36,6 +38,9 @@
 
       {% if task.is_measurable and task.target_value %}
         <span class="meta-badge measurable-progress" data-progress-badge>
+          {% if task.habit_direction == 'destruction' %}
+            <span>Baseline {{ task.baseline_value or '-' }} · </span>
+          {% endif %}
           {% if task.category == 'daily' %}
             <span data-actual-value>{{ task.today_actual_value }}</span> / {{ task.target_value }} {{ task.unit or '' }} (<span data-percentage>{{ task.today_performance_percentage }}</span>%)
           {% else %}

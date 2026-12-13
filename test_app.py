@@ -234,6 +234,91 @@ class NotebookAppTestCase(unittest.TestCase):
         tasks_page = self.app.get('/tasks')
         self.assertIn(b'0.005%', tasks_page.data)
 
+    def test_construction_and_destruction_habit_calculations(self):
+        self.app.post('/signup', data={
+            'username': 'habituser',
+            'password': 'password123',
+            'confirm_password': 'password123'
+        })
+        user_id = User.query.filter_by(username='habituser').one().id
+
+        reading = Task(
+            user_id=user_id,
+            title='Reading',
+            category='daily',
+            is_measurable=True,
+            habit_direction='construction',
+            target_value=30,
+            unit='pages',
+        )
+        screen_time = Task(
+            user_id=user_id,
+            title='Mobile Screen Time',
+            category='daily',
+            is_measurable=True,
+            habit_direction='destruction',
+            baseline_value=6,
+            target_value=2,
+            unit='hours',
+        )
+        db.session.add_all([reading, screen_time])
+        db.session.commit()
+
+        reading_response = self.app.post(
+            f'/api/tasks/{reading.id}/toggle',
+            json={'actual_value': '20'},
+        )
+        self.assertEqual(reading_response.status_code, 200)
+        self.assertEqual(reading_response.get_json()['task']['performance_percentage'], 66.7)
+
+        at_baseline = self.app.post(
+            f'/api/tasks/{screen_time.id}/toggle',
+            json={'actual_value': '6'},
+        )
+        self.assertEqual(at_baseline.status_code, 200)
+        self.assertEqual(at_baseline.get_json()['task']['performance_percentage'], 0.0)
+
+        improved = self.app.post(
+            f'/api/tasks/{screen_time.id}/toggle',
+            json={'actual_value': '4'},
+        )
+        self.assertEqual(improved.status_code, 200)
+        self.assertEqual(improved.get_json()['task']['performance_percentage'], 50.0)
+
+        reached_target = self.app.post(
+            f'/api/tasks/{screen_time.id}/toggle',
+            json={'actual_value': '2'},
+        )
+        self.assertEqual(reached_target.status_code, 200)
+        self.assertEqual(reached_target.get_json()['task']['performance_percentage'], 100.0)
+
+        deteriorated = self.app.post(
+            f'/api/tasks/{screen_time.id}/toggle',
+            json={'actual_value': '7'},
+        )
+        self.assertEqual(deteriorated.status_code, 200)
+        deteriorated_task = deteriorated.get_json()['task']
+        self.assertEqual(deteriorated_task['performance_percentage'], 0.0)
+        self.assertTrue(deteriorated_task['is_deteriorating'])
+
+        below_target = self.app.post(
+            f'/api/tasks/{screen_time.id}/toggle',
+            json={'actual_value': '1'},
+        )
+        self.assertEqual(below_target.status_code, 200)
+        self.assertEqual(below_target.get_json()['task']['performance_percentage'], 100.0)
+
+        history = DailyGoalProgress.query.filter_by(
+            task_id=screen_time.id,
+            user_id=user_id,
+        ).all()
+        self.assertEqual(len(history), 1)
+
+        analytics = self.app.get('/api/analytics?period=today').get_json()
+        self.assertEqual(analytics['destruction']['total'], 1)
+        individual = {item['name']: item for item in analytics['individual']}
+        self.assertEqual(individual['Mobile Screen Time']['achievement'], 100.0)
+
 
 if __name__ == '__main__':
     unittest.main()

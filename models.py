@@ -2,6 +2,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime, date, timezone
+import math
 
 db = SQLAlchemy()
 
@@ -50,6 +51,8 @@ class Task(db.Model):
     
     # Measurable vs Non-measurable Task Performance
     is_measurable = db.Column(db.Boolean, default=False)
+    habit_direction = db.Column(db.String(20), nullable=False, default='construction')
+    baseline_value = db.Column(db.Float, nullable=True)
     target_value = db.Column(db.Float, nullable=True)
     actual_value = db.Column(db.Float, nullable=True)
     unit = db.Column(db.String(50), nullable=True) # 'hours', 'pages', 'reps', 'km', 'mins', etc.
@@ -66,11 +69,27 @@ class Task(db.Model):
         return False
 
     @property
+    def is_deteriorating(self):
+        if self.habit_direction == 'destruction' and self.actual_value is not None and self.baseline_value is not None:
+            return float(self.actual_value) > float(self.baseline_value)
+        return False
+
+    @property
     def performance_percentage(self):
-        if self.is_measurable and self.target_value and self.target_value > 0:
-            if self.actual_value is not None:
-                val = (self.actual_value / self.target_value) * 100.0
-                return round(val, 3)
+        if self.is_measurable and self.actual_value is not None:
+            if self.habit_direction == 'destruction':
+                if self.baseline_value is not None and self.target_value is not None:
+                    baseline = float(self.baseline_value)
+                    target = float(self.target_value)
+                    actual = float(self.actual_value)
+                    if math.isfinite(baseline) and math.isfinite(target) and math.isfinite(actual) and actual >= 0 and baseline != target:
+                        raw = ((baseline - actual) / (baseline - target)) * 100.0
+                        return round(max(0.0, min(100.0, raw)), 3)
+            elif self.target_value and self.target_value > 0:
+                val = (float(self.actual_value) / float(self.target_value)) * 100.0
+                if math.isfinite(val):
+                    bounded_val = max(0.0, min(100.0, val))
+                    return round(bounded_val, 1 if bounded_val >= 1 else 3)
             return 0.0
         
         # Non-measurable fallback mapping
@@ -98,13 +117,16 @@ class Task(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'completed_at': self.completed_at.isoformat() if self.completed_at else None,
             'is_measurable': self.is_measurable,
+            'habit_direction': self.habit_direction or 'construction',
+            'baseline_value': self.baseline_value,
             'target_value': self.target_value,
             'actual_value': self.actual_value,
             'unit': self.unit or '',
             'progress_assessment': self.progress_assessment or 'not_started',
             'notes': self.notes or '',
             'is_overdue': self.is_overdue,
-            'performance_percentage': self.performance_percentage
+            'performance_percentage': self.performance_percentage,
+            'is_deteriorating': self.is_deteriorating
         }
 
 
@@ -151,6 +173,8 @@ class DailyGoalProgress(db.Model):
     log_date = db.Column(db.Date, nullable=False)
     actual_value = db.Column(db.Numeric(12, 4), nullable=False)
     target_value_snapshot = db.Column(db.Numeric(12, 4), nullable=False)
+    baseline_value_snapshot = db.Column(db.Numeric(12, 4), nullable=True)
+    habit_direction_snapshot = db.Column(db.String(20), nullable=False, default='construction')
     unit_snapshot = db.Column(db.String(50), nullable=False)
     completion_percentage = db.Column(db.Numeric(8, 3), nullable=False)
     notes = db.Column(db.Text, nullable=False, default='')

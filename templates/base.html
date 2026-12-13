@@ -134,6 +134,26 @@
           <textarea id="task_description" class="form-textarea" rows="2" placeholder="Add additional details or notebook thoughts..."></textarea>
         </div>
 
+        <fieldset class="habit-direction-fieldset">
+          <legend class="form-label">Habit direction *</legend>
+          <div class="habit-direction-grid">
+            <label class="habit-direction-card">
+              <input type="radio" name="habit_direction" id="habit_direction_construction" value="construction" checked>
+              <span>
+                <strong>Habit Under Construction</strong>
+                <small>Develop or improve this habit. Higher progress is better.</small>
+              </span>
+            </label>
+            <label class="habit-direction-card destruction">
+              <input type="radio" name="habit_direction" id="habit_direction_destruction" value="destruction">
+              <span>
+                <strong>Habit Under Destruction</strong>
+                <small>Reduce or eliminate this habit. Lower usage is better.</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
         <div class="form-group" style="background: var(--badge-bg); padding: 0.85rem; border-radius: 8px; margin-bottom: 1.25rem;">
           <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; font-size: 0.9rem; font-weight: 600;">
             <input type="checkbox" id="is_measurable">
@@ -142,9 +162,13 @@
         </div>
 
         <div id="measurable-fields" style="display: none; padding-bottom: 0.5rem;">
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+          <div id="measurable-grid" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
             <div class="form-group">
-              <label class="form-label" for="target_value">Target</label>
+              <label class="form-label" id="baseline-label" for="baseline_value">Baseline</label>
+              <input type="number" min="0" step="0.1" id="baseline_value" class="form-input" placeholder="e.g. 6.0">
+            </div>
+            <div class="form-group">
+              <label class="form-label" id="target-label" for="target_value">Target</label>
               <input type="number" step="0.1" id="target_value" class="form-input" placeholder="e.g. 3.0">
             </div>
             <div class="form-group">

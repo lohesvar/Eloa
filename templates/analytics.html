@@ -22,102 +22,72 @@
     </div>
   </div>
 
-  <!-- Summary Statistics Row -->
-  <div class="notebook-section" style="margin-bottom: 2rem;">
-    <div class="analytics-grid">
-      
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Total Logged Tasks</span>
-        </div>
-        <div class="stat-value" id="stat-total-tasks">-</div>
-        <div class="stat-subtext">Across all horizons</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Completed Tasks</span>
-        </div>
-        <div class="stat-value" id="stat-completed-tasks">-</div>
-        <div class="stat-subtext">Successfully finished</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Completion Rate</span>
-        </div>
-        <div class="stat-value" id="stat-completion-rate">-</div>
-        <div class="stat-subtext">Overall target achievement</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Average Performance</span>
-        </div>
-        <div class="stat-value" id="stat-avg-performance">-</div>
-        <div class="stat-subtext">Measurable task efficiency</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Current Streak</span>
-        </div>
-        <div class="stat-value" id="stat-current-streak">-</div>
-        <div class="stat-subtext">Consecutive active days</div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-header">
-          <span>Longest Streak</span>
-        </div>
-        <div class="stat-value" id="stat-longest-streak">-</div>
-        <div class="stat-subtext">Best productivity run</div>
-      </div>
-
+  <section class="overview-section">
+    <div class="analytics-section-heading">
+      <div><p class="analytics-kicker">At a glance</p><h2>Improvement Overview</h2></div>
     </div>
-  </div>
-
-  <!-- Interactive Charts Grid -->
-  <div class="notebook-section">
-    <div class="charts-wrapper">
-      
-      <!-- Main Performance Line Chart Card -->
-      <div class="chart-card">
-        <div class="chart-header">
-          <h2 class="chart-title">
-            <span>📉</span> Productivity & Performance Over Time
-          </h2>
-          <span style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-handwritten);">Daily % score & completion trend</span>
-        </div>
-        <div class="canvas-wrap">
-          <canvas id="performanceLineChart"></canvas>
-        </div>
+    <div class="overview-layout">
+      <div class="overview-stats">
+        <article class="overview-card"><div class="overview-icon">H</div><div><span>Active habits</span><strong id="overview-active">-</strong><small>Tracked in Eloa</small></div></article>
+        <article class="overview-card"><div class="overview-icon construction-icon">C</div><div><span>Construction</span><strong id="overview-construction">-</strong><small>Building positive routines</small></div></article>
+        <article class="overview-card"><div class="overview-icon destruction-icon">D</div><div><span>Destruction</span><strong id="overview-destruction">-</strong><small>Reducing unwanted patterns</small></div></article>
+        <article class="overview-card"><div class="overview-icon">%</div><div><span>Overall achievement</span><strong id="overview-achievement">-</strong><small>Across measurable habits</small></div></article>
+        <article class="overview-card"><div class="overview-icon construction-icon">+</div><div><span>Habits improving</span><strong id="overview-improving">-</strong><small>Positive recent movement</small></div></article>
+        <article class="overview-card"><div class="overview-icon">W</div><div><span>Weekly consistency</span><strong id="overview-consistency">-</strong><small>Active days in the last 7</small></div></article>
       </div>
-
-      <!-- Task Breakdown Doughnut Chart Card -->
-      <div class="chart-card">
-        <div class="chart-header">
-          <h2 class="chart-title">
-            <span>🍩</span> Status Distribution
-          </h2>
-        </div>
-        <div class="canvas-wrap" style="height: 220px;">
-          <canvas id="completionPieChart"></canvas>
-        </div>
-
-        <!-- Category Progress List inside Chart Card -->
-        <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px dashed var(--paper-border);">
-          <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.75rem; font-family: var(--font-heading);">
-            Category Achievement Rates
-          </h3>
-          <div id="category-stats-list" class="category-progress-list">
-            <!-- Dynamic rendering from analytics.js -->
-          </div>
-        </div>
+      <div class="chart-card distribution-card">
+        <div class="chart-header"><h3 class="chart-title">Habit distribution</h3><span>Construction vs. destruction</span></div>
+        <div class="distribution-canvas"><canvas id="habitDistributionChart"></canvas></div>
       </div>
-
     </div>
-  </div>
+  </section>
+
+  <section class="habit-analytics-section construction-section">
+    <div class="analytics-section-heading">
+      <div><p class="analytics-kicker">Positive growth</p><h2>Habits Under Construction</h2></div>
+    </div>
+    <div class="section-metrics">
+      <article class="metric-card"><span>Average achievement</span><strong id="construction-average">-</strong></article>
+      <article class="metric-card"><span>Active habits</span><strong id="construction-active">-</strong></article>
+      <article class="metric-card"><span>Completed habits</span><strong id="construction-completed">-</strong></article>
+    </div>
+    <div class="visual-grid construction-grid">
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Habit achievement</h3><span>Higher is better</span></div><div class="canvas-wrap bar-canvas"><canvas id="constructionBarChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Achievement trend</h3><span>Daily progress</span></div><div class="canvas-wrap"><canvas id="constructionChart"></canvas></div></div>
+      <div class="chart-card heatmap-card"><div class="chart-header"><h3 class="chart-title">Consistency calendar</h3><span>Completed days</span></div><div id="constructionHeatmap" class="heatmap-grid"></div></div>
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Individual progress</h3><span>Current achievement</span></div><div id="constructionIndicators" class="indicator-list"></div></div>
+    </div>
+  </section>
+
+  <section class="habit-analytics-section destruction-section">
+    <div class="analytics-section-heading">
+      <div><p class="analytics-kicker">Reduction progress</p><h2>Habits Under Destruction</h2></div>
+    </div>
+    <div class="section-metrics">
+      <article class="metric-card"><span>Average reduction achievement</span><strong id="destruction-average">-</strong></article>
+      <article class="metric-card"><span>Total habits</span><strong id="destruction-total">-</strong></article>
+      <article class="metric-card"><span>Showing improvement</span><strong id="destruction-improving">-</strong></article>
+      <article class="metric-card attention-metric"><span>Requires attention</span><strong id="destruction-attention">-</strong></article>
+    </div>
+    <div class="visual-grid destruction-grid">
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Actual usage over time</h3><span>Lower actual usage is positive</span></div><div class="canvas-wrap"><canvas id="destructionUsageChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Reduction achievement</h3><span>Baseline toward target</span></div><div class="canvas-wrap"><canvas id="destructionChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-header"><h3 class="chart-title">Baseline and target</h3><span>Current reference range</span></div><div id="destructionReferences" class="reference-list"></div></div>
+      <div class="chart-card heatmap-card"><div class="chart-header"><h3 class="chart-title">Reduction consistency</h3><span>Measured days</span></div><div id="destructionHeatmap" class="heatmap-grid"></div></div>
+    </div>
+  </section>
+
+  <section class="habit-analytics-section individual-section">
+    <div class="analytics-section-heading">
+      <div>
+        <p class="analytics-kicker">By habit</p>
+        <h2>Individual Habit Performance</h2>
+      </div>
+    </div>
+    <div id="individual-habit-grid" class="individual-habit-grid">
+      <div class="analytics-empty">No habit progress has been logged yet.</div>
+    </div>
+  </section>
 
 </div>
 {% endblock %}

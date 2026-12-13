@@ -12,6 +12,18 @@ function initTaskForm() {
   const isMeasurableCheckbox = document.getElementById('is_measurable');
   const measurableFields = document.getElementById('measurable-fields');
   const nonMeasurableFields = document.getElementById('non-measurable-fields');
+  const baselineField = document.getElementById('baseline_value');
+  const baselineGroup = baselineField ? baselineField.closest('.form-group') : null;
+
+  function syncHabitDirection() {
+    const direction = document.querySelector('input[name="habit_direction"]:checked')?.value || 'construction';
+    if (baselineGroup) baselineGroup.style.display = direction === 'destruction' ? 'block' : 'none';
+  }
+
+  document.querySelectorAll('input[name="habit_direction"]').forEach((radio) => {
+    radio.addEventListener('change', syncHabitDirection);
+  });
+  syncHabitDirection();
 
   if (isMeasurableCheckbox) {
     isMeasurableCheckbox.addEventListener('change', (e) => {
@@ -37,6 +49,8 @@ function initTaskForm() {
         due_date: document.getElementById('task_due_date').value,
         description: document.getElementById('task_description').value,
         is_measurable: isMeasurableCheckbox ? isMeasurableCheckbox.checked : false,
+        habit_direction: document.querySelector('input[name="habit_direction"]:checked')?.value || 'construction',
+        baseline_value: document.getElementById('baseline_value').value,
         target_value: document.getElementById('target_value').value,
         actual_value: document.getElementById('actual_value').value,
         unit: document.getElementById('unit').value,
@@ -99,7 +113,15 @@ function initTaskInteractions() {
     progressTaskItem = taskItem;
     progressInput.value = '';
     progressUnit.textContent = taskItem.dataset.unit;
-    progressTarget.textContent = `${taskItem.dataset.targetValue} ${taskItem.dataset.unit}`;
+    const direction = taskItem.dataset.habitDirection || 'construction';
+    const targetText = `${taskItem.dataset.targetValue} ${taskItem.dataset.unit}`;
+    progressTarget.textContent = direction === 'destruction'
+      ? `Baseline ${taskItem.dataset.baselineValue} -> target ${targetText}`
+      : `Target ${targetText}`;
+    document.getElementById('progress-modal-title').textContent =
+      direction === 'destruction'
+        ? 'How much did you use today?'
+        : 'How much did you complete?';
     progressTaskName.textContent = taskItem.querySelector('.task-title').textContent.trim();
     progressError.textContent = '';
     progressModal.classList.add('active');
@@ -238,6 +260,13 @@ async function openEditModal(taskId) {
       document.getElementById('task_priority').value = task.priority;
       document.getElementById('task_due_date').value = task.due_date || '';
       document.getElementById('task_description').value = task.description || '';
+      const direction = task.habit_direction || 'construction';
+      const directionRadio = document.querySelector(`input[name="habit_direction"][value="${direction}"]`);
+      if (directionRadio) directionRadio.checked = true;
+      document.getElementById('baseline_value').value =
+        task.baseline_value !== null && task.baseline_value !== undefined ? task.baseline_value : '';
+      const baselineGroup = document.getElementById('baseline_value').closest('.form-group');
+      if (baselineGroup) baselineGroup.style.display = direction === 'destruction' ? 'block' : 'none';
       
       const isMeasurableCheckbox = document.getElementById('is_measurable');
       isMeasurableCheckbox.checked = task.is_measurable;
@@ -286,6 +315,10 @@ async function deleteTask(taskId, taskItem) {
 function resetTaskForm() {
   document.getElementById('task_id').value = '';
   document.getElementById('task-form').reset();
+  document.getElementById('habit_direction_construction').checked = true;
+  document.getElementById('baseline_value').value = '';
+  const baselineGroup = document.getElementById('baseline_value').closest('.form-group');
+  if (baselineGroup) baselineGroup.style.display = 'none';
   document.getElementById('modal-form-title').innerText = 'New Notebook Task';
   document.getElementById('measurable-fields').style.display = 'none';
   document.getElementById('non-measurable-fields').style.display = 'block';

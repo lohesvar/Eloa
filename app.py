@@ -5,6 +5,7 @@ import math
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from sqlalchemy import func, text
+from sqlalchemy import inspect
 from supabase import create_client, Client
 
 from config import Config
@@ -65,6 +66,43 @@ def _quantity_from_input(value):
     return quantity
 
 
+def _achievement_percentage(direction, actual, target, baseline=None):
+    if actual is None or not math.isfinite(float(actual)):
+        return 0.0
+    actual_value = float(actual)
+    if actual_value < 0:
+        return 0.0
+    if direction == 'destruction':
+        if baseline is None or target is None:
+            return 0.0
+        baseline_value = float(baseline)
+        target_value = float(target)
+        if not math.isfinite(baseline_value) or not math.isfinite(target_value):
+            return 0.0
+        if baseline_value == target_value:
+            return 0.0
+        raw = ((baseline_value - actual_value) / (baseline_value - target_value)) * 100.0
+        if not math.isfinite(raw):
+            return 0.0
+        return round(max(0.0, min(100.0, raw)), 3)
+    if target is None:
+        return 0.0
+    target_value = float(target)
+    if not math.isfinite(target_value) or target_value <= 0:
+        return 0.0
+    raw = (actual_value / target_value) * 100.0
+    if not math.isfinite(raw):
+        return 0.0
+    bounded = max(0.0, min(100.0, raw))
+    return round(bounded, 1 if bounded >= 1 else 3)
+
+
+def _reduction_deterioration(direction, actual, baseline):
+    if direction != 'destruction' or actual is None or baseline is None:
+        return False
+    return float(actual) > float(baseline)
+
+
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
@@ -87,6 +125,30 @@ def create_app(config_class=Config):
     with app.app_context():
         try:
             db.create_all()
+            inspector = inspect(db.engine)
+            if 'task' in inspector.get_table_names():
+                task_columns = {column['name'] for column in inspector.get_columns('task')}
+                if 'habit_direction' not in task_columns:
+                    db.session.execute(text(
+                        "ALTER TABLE task ADD COLUMN habit_direction VARCHAR(20) NOT NULL DEFAULT 'construction'"
+                    ))
+                if 'baseline_value' not in task_columns:
+                    db.session.execute(text("ALTER TABLE task ADD COLUMN baseline_value FLOAT"))
+            if 'daily_goal_progress' in inspector.get_table_names():
+                progress_columns = {column['name'] for column in inspector.get_columns('daily_goal_progress')}
+                if 'baseline_value_snapshot' not in progress_columns:
+                    db.session.execute(text(
+                        "ALTER TABLE daily_goal_progress ADD COLUMN baseline_value_snapshot NUMERIC(12, 4)"
+                    ))
+                if 'habit_direction_snapshot' not in progress_columns:
+                    db.session.execute(text(
+                        "ALTER TABLE daily_goal_progress ADD COLUMN habit_direction_snapshot VARCHAR(20) NOT NULL DEFAULT 'construction'"
+                    ))
+            db.session.execute(text(
+                "UPDATE task SET habit_direction = 'construction' "
+                "WHERE habit_direction IS NULL OR habit_direction NOT IN ('construction', 'destruction')"
+            ))
+            db.session.commit()
             if db.engine.dialect.name == 'postgresql':
                 roles = {
                     row[0]
@@ -289,8 +351,15 @@ def create_app(config_class=Config):
                 due_date_str = data.get('due_date')
                 
                 is_measurable = str(data.get('is_measurable')).lower() in ['true', '1', 'on']
-                target_value = float(data.get('target_value')) if data.get('target_value') and is_measurable else None
-                actual_value = float(data.get('actual_value')) if data.get('actual_value') and is_measurable else None
+                habit_direction = data.get('habit_direction', 'construction')
+                if habit_direction not in ['construction', 'destruction']:
+                    habit_direction = 'construction'
+                try:
+                    baseline_value = float(data.get('baseline_value')) if data.get('baseline_value') and is_measurable else None
+                    target_value = float(data.get('target_value')) if data.get('target_value') and is_measurable else None
+                    actual_value = float(data.get('actual_value')) if data.get('actual_value') and is_measurable else None
+                except (TypeError, ValueError):
+                    return jsonify({'success': False, 'error': 'Habit values must be valid numbers.'}), 400
                 unit = data.get('unit', '').strip() if is_measurable else None
                 progress_assessment = data.get('progress_assessment', 'not_started')
 
@@ -307,6 +376,26 @@ def create_app(config_class=Config):
                         'success': False,
                         'error': 'Measurable tasks need a positive target and a unit.',
                     }), 400
+                if habit_direction == 'destruction' and (
+                    baseline_value is None
+                    or not math.isfinite(baseline_value)
+                    or baseline_value < 0
+                    or baseline_value == target_value
+                    or baseline_value <= target_value
+                ):
+                    return jsonify({
+                        'success': False,
+                        'error': 'Destruction habits need a non-negative baseline different from the target.',
+                    }), 400
+                if actual_value is not None and (
+                    not math.isfinite(actual_value)
+                    or actual_value < 0
+                    or actual_value > 99999999.9999
+                ):
+                    return jsonify({
+                        'success': False,
+                        'error': 'Actual value must be a non-negative number.',
+                    }), 400
 
                 due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date() if due_date_str else None
 
@@ -318,6 +407,8 @@ def create_app(config_class=Config):
                     priority=priority if priority in ['high', 'medium', 'low'] else 'medium',
                     due_date=due_date,
                     is_measurable=is_measurable,
+                    habit_direction=habit_direction,
+                    baseline_value=baseline_value,
                     target_value=target_value,
                     actual_value=actual_value,
                     unit=unit,
@@ -372,10 +463,17 @@ def create_app(config_class=Config):
         
         if 'is_measurable' in data:
             task.is_measurable = str(data['is_measurable']).lower() in ['true', '1', 'on']
-        if 'target_value' in data:
-            task.target_value = float(data['target_value']) if data['target_value'] is not None and data['target_value'] != '' else None
-        if 'actual_value' in data:
-            task.actual_value = float(data['actual_value']) if data['actual_value'] is not None and data['actual_value'] != '' else None
+        if 'habit_direction' in data:
+            task.habit_direction = data['habit_direction'] if data['habit_direction'] in ['construction', 'destruction'] else 'construction'
+        try:
+            if 'baseline_value' in data:
+                task.baseline_value = float(data['baseline_value']) if data['baseline_value'] is not None and data['baseline_value'] != '' else None
+            if 'target_value' in data:
+                task.target_value = float(data['target_value']) if data['target_value'] is not None and data['target_value'] != '' else None
+            if 'actual_value' in data:
+                task.actual_value = float(data['actual_value']) if data['actual_value'] is not None and data['actual_value'] != '' else None
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'error': 'Habit values must be valid numbers.'}), 400
         if 'unit' in data:
             task.unit = data['unit'].strip()
         if 'progress_assessment' in data:
@@ -393,6 +491,25 @@ def create_app(config_class=Config):
             return jsonify({
                 'success': False,
                 'error': 'Measurable tasks need a positive target and a unit.',
+            }), 400
+        if task.is_measurable and task.habit_direction == 'destruction' and (
+            task.baseline_value is None
+            or not math.isfinite(float(task.baseline_value))
+            or float(task.baseline_value) < 0
+            or float(task.baseline_value) == float(task.target_value)
+            or float(task.baseline_value) <= float(task.target_value)
+        ):
+            return jsonify({
+                'success': False,
+                'error': 'Destruction habits need a non-negative baseline different from the target.',
+            }), 400
+        if task.actual_value is not None and (
+            not math.isfinite(float(task.actual_value))
+            or float(task.actual_value) < 0
+        ):
+            return jsonify({
+                'success': False,
+                'error': 'Actual value must be a non-negative number.',
             }), 400
 
         db.session.commit()
@@ -419,6 +536,9 @@ def create_app(config_class=Config):
         completed = bool(progress) if task.is_measurable and is_daily else (
             bool(daily_log) if is_daily else task.status == 'completed'
         )
+        payload = request.get_json(silent=True) or {}
+        if task.is_measurable and payload.get('actual_value') is not None:
+            completed = False
 
         if completed:
             if is_daily:
@@ -459,18 +579,43 @@ def create_app(config_class=Config):
                     Decimal('0.0001'),
                     rounding=ROUND_HALF_UP,
                 )
-                percentage_value = (
-                    actual * Decimal('100') / target
-                ).quantize(
-                    Decimal('0.001'),
-                    rounding=ROUND_HALF_UP,
-                )
+                if task.habit_direction == 'destruction':
+                    if task.baseline_value is None:
+                        return jsonify({
+                            'success': False,
+                            'error': 'This destruction habit needs a baseline value.',
+                        }), 400
+                    baseline = Decimal(str(task.baseline_value)).quantize(
+                        Decimal('0.0001'),
+                        rounding=ROUND_HALF_UP,
+                    )
+                    if baseline == target or baseline <= target:
+                        return jsonify({
+                            'success': False,
+                            'error': 'Baseline and target must be different.',
+                        }), 400
+                    percentage = _achievement_percentage(
+                        'destruction', actual, target, baseline
+                    )
+                    percentage_value = Decimal(str(percentage)).quantize(
+                        Decimal('0.001'), rounding=ROUND_HALF_UP
+                    )
+                else:
+                    baseline = None
+                    percentage_value = (
+                        actual * Decimal('100') / target
+                    ).quantize(
+                        Decimal('0.001'),
+                        rounding=ROUND_HALF_UP,
+                    )
+                    percentage_value = min(percentage_value, Decimal('100'))
+                    percentage_value = max(percentage_value, Decimal('0'))
+                    percentage = float(percentage_value)
                 if percentage_value > Decimal('99999.999'):
                     return jsonify({
                         'success': False,
                         'error': 'Amount completed is too large for this target.',
                     }), 400
-                percentage = float(percentage_value)
                 task.actual_value = float(actual)
                 task.progress_assessment = 'completed'
                 progress = progress or DailyGoalProgress(
@@ -480,6 +625,8 @@ def create_app(config_class=Config):
                 )
                 progress.actual_value = actual
                 progress.target_value_snapshot = target
+                progress.baseline_value_snapshot = baseline
+                progress.habit_direction_snapshot = task.habit_direction
                 progress.unit_snapshot = task.unit
                 progress.completion_percentage = percentage
                 db.session.add(progress)
@@ -509,7 +656,7 @@ def create_app(config_class=Config):
     def api_analytics():
         period = request.args.get('period', 'week')
         today = date.today()
-        
+
         if period == 'today':
             start_date = today
         elif period == 'week':
@@ -517,80 +664,236 @@ def create_app(config_class=Config):
         elif period == 'month':
             start_date = today - timedelta(days=30)
         else:
-            start_date = today - timedelta(days=90)
+            start_date = date.min
 
         user_tasks = Task.query.filter_by(user_id=current_user.id).all()
         total_tasks = len(user_tasks)
         completed_tasks = len([t for t in user_tasks if t.status == 'completed'])
         pending_tasks = len([t for t in user_tasks if t.status == 'pending' and not t.is_overdue])
         overdue_tasks = len([t for t in user_tasks if t.is_overdue])
-        
         completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks > 0 else 0.0
-        
+
         analytics_logs = AnalyticsLog.query.filter_by(
             user_id=current_user.id,
         ).all()
         logs_by_date = {}
-        logs_by_category = {}
         for log in analytics_logs:
             logs_by_date.setdefault(log.log_date, []).append(log)
-            logs_by_category.setdefault(log.category, []).append(log)
 
-        performances = [
-            task.performance_percentage
-            for task in user_tasks
-            if task.category != 'daily' and task.status == 'completed'
+        progress_rows = DailyGoalProgress.query.filter(
+            DailyGoalProgress.user_id == current_user.id,
+            DailyGoalProgress.log_date >= start_date,
+        ).order_by(DailyGoalProgress.log_date.asc()).all()
+
+        construction_tasks = [
+            task for task in user_tasks
+            if (task.habit_direction or 'construction') == 'construction'
         ]
-        performances.extend(
-            log.performance_percentage
-            for log in logs_by_category.get('daily', [])
-        )
-        avg_performance = round(sum(performances) / len(performances), 3) if performances else 0.0
+        destruction_tasks = [
+            task for task in user_tasks
+            if task.habit_direction == 'destruction'
+        ]
+        construction_history = {}
+        destruction_history = {}
+        construction_usage_history = {}
+        destruction_usage_history = {}
+        heatmap = {}
+        individual = []
 
-        days_range = (today - start_date).days + 1
-        dates_list = [(start_date + timedelta(days=i)) for i in range(days_range)]
-        
-        line_labels = []
-        daily_perf_data = []
-        overall_completion_data = []
+        for task in user_tasks:
+            rows = [row for row in progress_rows if row.task_id == task.id]
+            history = []
+            for row in rows:
+                direction = row.habit_direction_snapshot or task.habit_direction or 'construction'
+                baseline = (
+                    float(row.baseline_value_snapshot)
+                    if row.baseline_value_snapshot is not None
+                    else task.baseline_value
+                )
+                achievement = _achievement_percentage(
+                    direction,
+                    float(row.actual_value),
+                    float(row.target_value_snapshot),
+                    baseline,
+                )
+                deteriorating = (
+                    direction == 'destruction'
+                    and baseline is not None
+                    and float(row.actual_value) > float(baseline)
+                )
+                history.append({
+                    'date': row.log_date.isoformat(),
+                    'actual_value': float(row.actual_value),
+                    'achievement': achievement,
+                    'baseline': baseline,
+                    'target': float(row.target_value_snapshot),
+                    'deteriorating': deteriorating,
+                })
+                bucket = construction_history if direction == 'construction' else destruction_history
+                bucket.setdefault(row.log_date.isoformat(), []).append(achievement)
+                usage_bucket = construction_usage_history if direction == 'construction' else destruction_usage_history
+                usage_bucket.setdefault(row.log_date.isoformat(), []).append(float(row.actual_value))
+                heatmap.setdefault(row.log_date.isoformat(), {
+                    'count': 0,
+                    'achievement_sum': 0.0,
+                    'achievement_count': 0,
+                })
+                heatmap[row.log_date.isoformat()]['count'] += 1
+                heatmap[row.log_date.isoformat()]['achievement_sum'] += achievement
+                heatmap[row.log_date.isoformat()]['achievement_count'] += 1
 
-        for d in dates_list:
-            line_labels.append(d.strftime('%b %d'))
-            
-            day_logs = logs_by_date.get(d, [])
-            
-            if day_logs:
-                avg_p = sum(l.performance_percentage for l in day_logs) / len(day_logs)
-                daily_perf_data.append(round(avg_p, 3))
-            else:
-                daily_perf_data.append(0.0)
+            current_actual = task.actual_value
+            if rows:
+                current_actual = float(rows[-1].actual_value)
+            ordered_rows = sorted(rows, key=lambda row: row.log_date)
+            improving = False
+            if len(ordered_rows) >= 2:
+                previous = ordered_rows[-2]
+                latest = ordered_rows[-1]
+                if task.habit_direction == 'destruction':
+                    improving = float(latest.actual_value) < float(previous.actual_value)
+                else:
+                    improving = float(latest.completion_percentage) > float(previous.completion_percentage)
+            elif ordered_rows:
+                latest = ordered_rows[-1]
+                if task.habit_direction == 'destruction':
+                    improving = task.baseline_value is not None and float(latest.actual_value) < float(task.baseline_value)
+                else:
+                    improving = float(latest.completion_percentage) > 0
+            row_dates = sorted({row.log_date for row in ordered_rows})
+            streak = 0
+            if row_dates:
+                streak_date = row_dates[-1]
+                while streak_date in row_dates:
+                    streak += 1
+                    streak_date -= timedelta(days=1)
+            individual.append({
+                'id': task.id,
+                'name': task.title,
+                'habit_direction': task.habit_direction or 'construction',
+                'unit': task.unit or '',
+                'baseline': task.baseline_value,
+                'target': task.target_value,
+                'current_actual': current_actual,
+                'achievement': task.performance_percentage,
+                'deteriorating': task.is_deteriorating,
+                'active': task.status != 'completed',
+                'improving': improving,
+                'consistency': len(row_dates),
+                'streak': streak,
+                'history': history,
+            })
 
-            tasks_up_to_d = [t for t in user_tasks if t.created_at.date() <= d]
-            completed_up_to_d = [t for t in tasks_up_to_d if t.completed_at and t.completed_at.date() <= d]
-            rate = round((len(completed_up_to_d) / len(tasks_up_to_d) * 100), 1) if tasks_up_to_d else 0.0
-            overall_completion_data.append(rate)
-
-        categories = ['long_term', 'short_term', 'daily']
-        category_stats = {}
-        for cat in categories:
-            cat_tasks = [t for t in user_tasks if t.category == cat]
-            cat_total = len(cat_tasks)
-            cat_comp = len([t for t in cat_tasks if t.status == 'completed'])
-            if cat == 'daily':
-                cat_perfs = [
-                    log.performance_percentage
-                    for log in logs_by_category.get(cat, [])
-                ]
-            else:
-                cat_perfs = [task.performance_percentage for task in cat_tasks]
-            cat_avg_perf = round(sum(cat_perfs) / len(cat_perfs), 3) if cat_perfs else 0.0
-            
-            category_stats[cat] = {
-                'total': cat_total,
-                'completed': cat_comp,
-                'rate': round((cat_comp / cat_total * 100), 1) if cat_total > 0 else 0.0,
-                'avg_performance': cat_avg_perf
+        def build_section(tasks, history):
+            performances = [
+                task.performance_percentage
+                for task in tasks
+                if task.is_measurable and task.actual_value is not None
+            ]
+            average = round(sum(performances) / len(performances), 3) if performances else 0.0
+            labels = sorted(history)
+            return {
+                'total': len(tasks),
+                'completed': len([
+                    task for task in tasks
+                    if task.status == 'completed' or task.performance_percentage >= 100
+                ]),
+                'average_achievement': average,
+                'active': len([task for task in tasks if task.status != 'completed']),
+                'habits': [
+                    {
+                        'name': task.title,
+                        'achievement': task.performance_percentage,
+                    }
+                    for task in tasks
+                ],
+                'chart': {
+                    'labels': [
+                        datetime.strptime(label, '%Y-%m-%d').strftime('%b %d')
+                        for label in labels
+                    ],
+                    'achievement': [
+                        round(sum(history[label]) / len(history[label]), 3)
+                        for label in labels
+                    ],
+                },
             }
+
+        construction = build_section(construction_tasks, construction_history)
+        destruction = build_section(destruction_tasks, destruction_history)
+        improving_count = len([item for item in individual if item['improving']])
+        destruction_improving = len([
+            item for item in individual
+            if item['habit_direction'] == 'destruction' and item['improving']
+        ])
+        destruction_attention = len([
+            item for item in individual
+            if item['habit_direction'] == 'destruction' and item['deteriorating']
+        ])
+        seven_day_start = today - timedelta(days=6)
+        consistency_dates = {
+            row.log_date
+            for row in progress_rows
+            if row.log_date >= seven_day_start
+        }
+        weekly_consistency = round(len(consistency_dates) / 7 * 100, 1)
+        all_average = round(
+            sum(item['achievement'] for item in individual) / len(individual),
+            3,
+        ) if individual else 0.0
+        heatmap_output = [
+            {
+                'date': label,
+                'count': values['count'],
+                'achievement': round(
+                    values['achievement_sum'] / values['achievement_count'],
+                    3,
+                ) if values['achievement_count'] else 0,
+            }
+            for label, values in sorted(heatmap.items())
+        ]
+        construction_heatmap_output = [
+            {
+                'date': label,
+                'count': len(values),
+                'achievement': round(sum(values) / len(values), 3) if values else 0,
+            }
+            for label, values in sorted(construction_history.items())
+        ]
+        destruction_heatmap_output = [
+            {
+                'date': label,
+                'count': len(values),
+                'achievement': round(sum(values) / len(values), 3) if values else 0,
+            }
+            for label, values in sorted(destruction_history.items())
+        ]
+
+        usage_labels = sorted(set(construction_usage_history) | set(destruction_usage_history))
+        destruction_usage_chart = {
+            'labels': [
+                datetime.strptime(label, '%Y-%m-%d').strftime('%b %d')
+                for label in sorted(destruction_usage_history)
+            ],
+            'actual': [
+                round(
+                    sum(destruction_usage_history[label]) / len(destruction_usage_history[label]),
+                    3,
+                )
+                for label in sorted(destruction_usage_history)
+            ],
+            'achievement': [
+                round(
+                    sum(destruction_history[label]) / len(destruction_history[label]),
+                    3,
+                )
+                for label in sorted(destruction_history)
+            ],
+        }
+        avg_performance = round(
+            sum(item['achievement'] for item in individual) / len(individual),
+            3,
+        ) if individual else 0.0
 
         unique_dates = sorted(logs_by_date, reverse=True)
         
@@ -618,6 +921,46 @@ def create_app(config_class=Config):
                 longest_streak = temp_streak
             prev_d = d
 
+        if start_date == date.min:
+            period_dates = sorted(set(
+                row.log_date for row in progress_rows
+            ))
+        else:
+            period_dates = [
+                start_date + timedelta(days=index)
+                for index in range((today - start_date).days + 1)
+            ]
+        line_labels = [period_date.strftime('%b %d') for period_date in period_dates]
+        daily_performance = []
+        for period_date in period_dates:
+            key = period_date.isoformat()
+            values = construction_history.get(key, []) + destruction_history.get(key, [])
+            daily_performance.append(
+                round(sum(values) / len(values), 3) if values else 0.0
+            )
+
+        category_stats = {}
+        for category in ['long_term', 'short_term', 'daily']:
+            category_tasks = [task for task in user_tasks if task.category == category]
+            category_performances = [
+                task.performance_percentage
+                for task in category_tasks
+                if task.is_measurable and task.actual_value is not None
+            ]
+            category_stats[category] = {
+                'total': len(category_tasks),
+                'completed': len([task for task in category_tasks if task.status == 'completed']),
+                'rate': round(
+                    len([task for task in category_tasks if task.status == 'completed'])
+                    / len(category_tasks) * 100,
+                    1,
+                ) if category_tasks else 0.0,
+                'avg_performance': round(
+                    sum(category_performances) / len(category_performances),
+                    3,
+                ) if category_performances else 0.0,
+            }
+
         return jsonify({
             'summary': {
                 'total_tasks': total_tasks,
@@ -629,10 +972,29 @@ def create_app(config_class=Config):
                 'current_streak': current_streak,
                 'longest_streak': longest_streak
             },
+            'construction': construction,
+            'destruction': destruction,
+            'individual': individual,
+            'overview': {
+                'active_habits': len(user_tasks),
+                'construction_count': len(construction_tasks),
+                'destruction_count': len(destruction_tasks),
+                'overall_achievement': all_average,
+                'improving_habits': improving_count,
+                'weekly_consistency': weekly_consistency,
+            },
+            'destruction_visual': {
+                'improving': destruction_improving,
+                'attention': destruction_attention,
+                'usage_chart': destruction_usage_chart,
+            },
+            'heatmap': heatmap_output,
+            'construction_heatmap': construction_heatmap_output,
+            'destruction_heatmap': destruction_heatmap_output,
             'line_chart': {
                 'labels': line_labels,
-                'daily_performance': daily_perf_data,
-                'overall_completion': overall_completion_data
+                'daily_performance': daily_performance,
+                'overall_completion': []
             },
             'pie_chart': {
                 'completed': completed_tasks,
